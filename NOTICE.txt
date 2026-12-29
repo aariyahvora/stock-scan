@@ -1,0 +1,2 @@
+scan.py is from https://github.com/Jakeschincariol/day-trader-skill (MIT License).
+Keep that repository's LICENSE file alongside this copy.
