@@ -28,12 +28,18 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;whit
 th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
 th button{border:0;padding:0;background:none;font-weight:600}
 a{color:var(--acc);font-weight:600}
+#log{display:flex;flex-direction:column;gap:12px;margin:14px 0}
+#log p{margin:0;padding:10px 14px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+#log .you{align-self:flex-end;max-width:85%;background:var(--acc);color:var(--bg)}
+#log .bot{background:var(--card);border:1px solid var(--line);line-height:1.6}
+#found{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#find,#msg{width:100%}
 </style>
 <main>
 <h1>Stock scan</h1>
 <p>Updated automatically on weekdays using closing prices. A match means a chart fits a rule, not that it’s a buy. Check the data date below.</p>
 <details><summary>What the setups mean</summary><p>20-day breakout: highest close in 21 days. Bull flag: a sharp rise, then a tight pause. Bearish flag: a sharp fall, then a tight pause. Reclaimed average: back above the 20-day average. Oversold: fallen sharply (RSI under 30). Oversold bounce: was oversold, then closed higher.</p></details>
-<div id="mk" role="group" aria-label="Market" style="margin-bottom:10px"><button data-m="US" aria-pressed="false">US stocks</button> <button data-m="NSE" aria-pressed="false">NSE stocks</button> <button data-m="FO" aria-pressed="false">NSE F&amp;O</button></div>
+<div id="mk" role="group" aria-label="Market" style="margin-bottom:10px"><button data-m="US" aria-pressed="false">US stocks</button> <button data-m="NSE" aria-pressed="false">NSE stocks</button> <button data-m="FO" aria-pressed="false">NSE F&amp;O</button> <button data-m="CHAT" aria-pressed="false">Chat</button></div>
 <p id="info" role="status"></p>
 <div id="view" hidden>
 <div id="setups"></div>
@@ -42,11 +48,13 @@ a{color:var(--acc);font-weight:600}
 <p id="more"></p>
 </div>
 <section id="chat" hidden>
-<h2 id="who"></h2>
+<input id="find" placeholder="Search a stock symbol, e.g. RELIANCE" autocomplete="off" aria-label="Search a stock">
+<div id="found"></div>
+<h2 id="who">Choose a stock to start</h2>
 <p>AI explanations can be wrong. It only sees price figures, not news or company results, and it isn’t advice.</p>
 <details id="keybox"><summary>Groq key (enter once)</summary><input id="gk" type="password" placeholder="Paste your Groq API key" autocomplete="off"></details>
-<div id="log" aria-live="polite" style="white-space:pre-wrap"></div>
-<input id="msg" placeholder="Ask about this stock" style="width:100%"> <button id="send">Send</button> <button id="shut">Close</button>
+<div id="log" aria-live="polite" ></div>
+<input id="msg" placeholder="Ask about this stock" > <button id="send">Send</button>
 </section>
 </main>
 <script>
@@ -79,6 +87,10 @@ function bars(){
 }
 const data={};let market='NSE';
 function show(m){
+  const chat=m==='CHAT';
+  $('chat').hidden=!chat;$('info').hidden=chat;
+  document.querySelectorAll('#mk button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+  if(chat){$('view').hidden=true;return}
   market=m;limit=300;pick='';key='';$('q').value='';
   document.querySelectorAll('#mk button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
   const d=data[m];
@@ -97,28 +109,37 @@ Promise.all([['US','watchlist.json'],['NSE','watchlist_nse.json'],['FO','watchli
 let stock=null,talk=[],busy=false;
 try{$('gk').value=localStorage.getItem('gk')||''}catch{}
 $('gk').onchange=()=>{try{localStorage.setItem('gk',$('gk').value.trim())}catch{}};
-const say=t=>{const p=el('p',t);$('log').append(p);return p};
+const say=(t,who='bot')=>{const p=el('p',t);p.className=who;$('log').append(p);return p};
+// drop markdown marks and bold the heading lines
+const fill=(p,t)=>p.replaceChildren(...t.replace(/\*\*|^#+\s*/gm,'').split('\n').map(l=>el(l.trim().endsWith(':')?'strong':'span',l+'\n')));
 function openChat(h){
-  stock={...h,market,as_of:data[market].as_of,setups:h.setups.map(s=>names[s]||s)};talk=[];
-  $('who').textContent=h.symbol;$('log').textContent='';$('chat').hidden=false;$('keybox').open=!$('gk').value;
+  const m=h.from||market;
+  stock={...h,market:m,as_of:data[m].as_of,setups:h.setups.map(s=>names[s]||s)};talk=[];
+  $('who').textContent=h.symbol;$('log').textContent='';show('CHAT');$('find').value='';$('found').replaceChildren();$('keybox').open=!$('gk').value;
   $('msg').value='Give me a breakdown of this stock.';$('chat').scrollIntoView();
 }
 async function send(){
   const q=$('msg').value.trim(),key=$('gk').value.trim();
   if(busy||!q)return;
   if(!key){$('keybox').open=true;say('Enter your Groq key first.');return}
-  busy=true;$('send').disabled=true;say('You: '+q);const out=say('Thinking…'),about=stock;
+  busy=true;$('send').disabled=true;say(q,'you');$('msg').value='';const out=say('Thinking…'),about=stock;
   const messages=[{role:'system',content:'You explain a stock to a retail investor in short, simple plain text with no markdown. Use only the figures in DATA for any number or fact about this stock. Say clearly when something (news, earnings, valuation, option prices) is not in DATA. Cover trend, what the setups mean, and what would weaken them. Never tell the user to buy or sell or predict a price. DATA: '+JSON.stringify(about)},...talk.slice(-4),{role:'user',content:q}];
   try{
     const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',messages,reasoning_effort:'low',max_completion_tokens:1200})});
     if(!r.ok)throw new Error(r.status===401?'That key was not accepted.':r.status===429?'Free limit reached. Wait a minute, or try tomorrow.':'Groq returned error '+r.status+'.');
     const a=(await r.json()).choices[0].message.content;
-    out.textContent=a;if(about===stock){talk.push({role:'user',content:q},{role:'assistant',content:a});$('msg').value=''}
+    fill(out,a);if(about===stock){talk.push({role:'user',content:q},{role:'assistant',content:a})}
   }catch(e){out.textContent=e.message}
   busy=false;$('send').disabled=false;
 }
 $('send').onclick=send;
+$('find').oninput=()=>{
+  const q=$('find').value.trim().toUpperCase();
+  const list=q?['NSE','US'].flatMap(m=>(data[m]?.hits||[]).filter(h=>String(h.symbol).includes(q)).map(h=>({...h,setups:h.setups||[],from:m}))):[];
+  list.sort((a,b)=>b.symbol.startsWith(q)-a.symbol.startsWith(q)||a.symbol.length-b.symbol.length);
+  $('found').replaceChildren(...list.slice(0,8).map(h=>{const b=el('button',h.symbol.replace('.NS','')+' ('+h.from+')');b.onclick=()=>openChat(h);return b}));
+  if(q&&!list.length)$('found').textContent='No stock found with that symbol.';
+};
 $('msg').onkeydown=e=>{if(e.key==='Enter')send()};
-$('shut').onclick=()=>{$('chat').hidden=true};
 $('q').oninput=draw;
 </script>
