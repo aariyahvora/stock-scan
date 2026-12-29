@@ -19,18 +19,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: US scan
         run: |
-          python3 scan.py universe
-          python3 scan.py daily --show 10 || true
+          python3 run.py us
           test -f trader/watchlist.json
       - name: NSE scan
         run: |
-          python3 scan_nse.py universe EQUITY_L.csv
-          python3 scan_nse.py daily --show 10 || true
+          python3 run.py nse
           test -f trader/watchlist_nse.json
       - name: Build site
         run: |
           mkdir site
-          cp index.html trader/watchlist.json trader/watchlist_nse.json site/
+          cp index.html trader/watchlist.json trader/watchlist_nse.json trader/watchlist_fo.json site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
