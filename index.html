@@ -41,6 +41,13 @@ a{color:var(--acc);font-weight:600}
 <div class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
 <p id="more"></p>
 </div>
+<section id="chat" hidden>
+<h2 id="who"></h2>
+<p>AI explanations can be wrong. It only sees price figures, not news or company results, and it isn’t advice.</p>
+<details id="keybox"><summary>Groq key (enter once)</summary><input id="gk" type="password" placeholder="Paste your Groq API key" autocomplete="off"></details>
+<div id="log" aria-live="polite" style="white-space:pre-wrap"></div>
+<input id="msg" placeholder="Ask about this stock" style="width:100%"> <button id="send">Send</button> <button id="shut">Close</button>
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -56,6 +63,7 @@ function draw(){
   $('body').replaceChildren(...rows.slice(0,limit).map(h=>{
     const tr=el('tr'),first=el('td'),a=el('a',h.symbol);
     a.href='https://finance.yahoo.com/quote/'+encodeURIComponent(String(h.symbol).endsWith('.NS')?h.symbol:String(h.symbol).replace('.','-'));a.target='_blank';a.rel='noopener';first.append(a);
+    const ask=el('button','Ask');ask.onclick=()=>openChat(h);first.append(' ',ask);
     tr.append(first,...cols.slice(1).map(([k])=>el('td',k==='setups'?h.setups.map(s=>names[s]||s).join(', ')||'–':typeof h[k]==='number'?h[k].toLocaleString('en-US'):h[k]??'–')));
     return tr}));
   $('more').textContent=!rows.length?'No stocks found.':`Showing ${Math.min(limit,rows.length)} of ${rows.length} stocks.`;
@@ -86,5 +94,31 @@ document.querySelectorAll('#mk button').forEach(b=>b.onclick=()=>show(b.dataset.
 Promise.all([['US','watchlist.json'],['NSE','watchlist_nse.json'],['FO','watchlist_fo.json']].map(async([m,f])=>{
   try{const d=await (await fetch(f,{cache:'no-store'})).json();if(Array.isArray(d.hits))data[m]=d}catch{}
 })).then(()=>show(market));
+let stock=null,talk=[],busy=false;
+try{$('gk').value=localStorage.getItem('gk')||''}catch{}
+$('gk').onchange=()=>{try{localStorage.setItem('gk',$('gk').value.trim())}catch{}};
+const say=t=>{const p=el('p',t);$('log').append(p);return p};
+function openChat(h){
+  stock={...h,market,as_of:data[market].as_of,setups:h.setups.map(s=>names[s]||s)};talk=[];
+  $('who').textContent=h.symbol;$('log').textContent='';$('chat').hidden=false;$('keybox').open=!$('gk').value;
+  $('msg').value='Give me a breakdown of this stock.';$('chat').scrollIntoView();
+}
+async function send(){
+  const q=$('msg').value.trim(),key=$('gk').value.trim();
+  if(busy||!q)return;
+  if(!key){$('keybox').open=true;say('Enter your Groq key first.');return}
+  busy=true;$('send').disabled=true;say('You: '+q);const out=say('Thinking…'),about=stock;
+  const messages=[{role:'system',content:'You explain a stock to a retail investor in short, simple plain text with no markdown. Use only the figures in DATA for any number or fact about this stock. Say clearly when something (news, earnings, valuation, option prices) is not in DATA. Cover trend, what the setups mean, and what would weaken them. Never tell the user to buy or sell or predict a price. DATA: '+JSON.stringify(about)},...talk.slice(-4),{role:'user',content:q}];
+  try{
+    const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',messages,reasoning_effort:'low',max_completion_tokens:1200})});
+    if(!r.ok)throw new Error(r.status===401?'That key was not accepted.':r.status===429?'Free limit reached. Wait a minute, or try tomorrow.':'Groq returned error '+r.status+'.');
+    const a=(await r.json()).choices[0].message.content;
+    out.textContent=a;if(about===stock){talk.push({role:'user',content:q},{role:'assistant',content:a});$('msg').value=''}
+  }catch(e){out.textContent=e.message}
+  busy=false;$('send').disabled=false;
+}
+$('send').onclick=send;
+$('msg').onkeydown=e=>{if(e.key==='Enter')send()};
+$('shut').onclick=()=>{$('chat').hidden=true};
 $('q').oninput=draw;
 </script>

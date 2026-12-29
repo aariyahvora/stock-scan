@@ -31,6 +31,15 @@ def scan_daily(data, symbols, now, min_price, min_volume):
         rsi = round(S.rsi([c for _, c in bars]), 1) if len(bars) >= S.MIN_DAILY_BARS else None
         hits.append({"symbol": sym, "setups": [], "price": round(bars[-1][1], 2), "rsi": rsi,
                      "close_date": bars[-1][0].isoformat(), "volume": vol})
+    for h in hits:  # figures the chatbot is allowed to quote
+        c = [x for _, x in S.daily_closes(data[h["symbol"]], now)]
+        if not c:
+            continue
+        pct = lambda n: round((c[-1] / c[-n - 1] - 1) * 100, 1) if len(c) > n else None
+        avg = lambda n: round(sum(c[-n:]) / n, 2) if len(c) >= n else None
+        h["stats"] = {"change_1d_pct": pct(1), "change_5d_pct": pct(5), "change_20d_pct": pct(20),
+                      "avg_20d": avg(20), "avg_50d": avg(50),
+                      "high_close_3mo": round(max(c), 2), "low_close_3mo": round(min(c), 2)}
     return hits, counts, last
 
 S.find_setups, S.scan_daily = find_setups, scan_daily
