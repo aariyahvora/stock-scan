@@ -32,8 +32,8 @@ a{color:var(--acc);font-weight:600}
 <main>
 <h1>Stock scan</h1>
 <p>Updated automatically on weekdays using closing prices. A match means a chart fits a rule, not that it’s a buy. Check the data date below.</p>
-<details><summary>What the setups mean</summary><p>20-day breakout: highest close in 21 days. Bull flag: a sharp rise, then a tight pause. Reclaimed average: back above the 20-day average. Oversold: fallen sharply (RSI under 30). Oversold bounce: was oversold, then closed higher.</p></details>
-<div id="mk" role="group" aria-label="Market" style="margin-bottom:10px"><button data-m="US" aria-pressed="false">US stocks</button> <button data-m="NSE" aria-pressed="false">NSE stocks</button></div>
+<details><summary>What the setups mean</summary><p>20-day breakout: highest close in 21 days. Bull flag: a sharp rise, then a tight pause. Bearish flag: a sharp fall, then a tight pause. Reclaimed average: back above the 20-day average. Oversold: fallen sharply (RSI under 30). Oversold bounce: was oversold, then closed higher.</p></details>
+<div id="mk" role="group" aria-label="Market" style="margin-bottom:10px"><button data-m="US" aria-pressed="false">US stocks</button> <button data-m="NSE" aria-pressed="false">NSE stocks</button> <button data-m="FO" aria-pressed="false">NSE F&amp;O</button></div>
 <p id="info" role="status"></p>
 <div id="view" hidden>
 <div id="setups"></div>
@@ -44,21 +44,22 @@ a{color:var(--acc);font-weight:600}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const names={breakout_20d:'20-day breakout',bull_flag:'Bull flag',reclaim_ma20:'Reclaimed average',oversold:'Oversold',oversold_bounce:'Oversold bounce',orb:'Opening-range breakout'};
+const names={breakout_20d:'20-day breakout',bull_flag:'Bull flag',bear_flag:'Bearish flag',reclaim_ma20:'Reclaimed average',oversold:'Oversold',oversold_bounce:'Oversold bounce',orb:'Opening-range breakout'};
 const cols=[['symbol','Symbol'],['setups','Setup'],['price','Price'],['rsi','RSI'],['volume','Volume'],['close_date','Close date']];
-let hits=[],pick='',key='',dir=1;
+let limit=300,hits=[],pick='',key='',dir=1;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e};
 function draw(){
   const q=$('q').value.trim().toUpperCase();
   let rows=hits.filter(h=>(!pick||h.setups.includes(pick))&&String(h.symbol).includes(q));
   if(key)rows.sort((a,b)=>{const x=a[key]??'',y=b[key]??'';return dir*(typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y)))});
   $('head').replaceChildren(...cols.map(([k,label])=>{const th=el('th'),b=el('button',label+(key===k?(dir>0?' ▲':' ▼'):''));b.onclick=()=>{dir=key===k?-dir:1;key=k;draw()};th.append(b);return th}));
-  $('body').replaceChildren(...rows.slice(0,300).map(h=>{
+  $('body').replaceChildren(...rows.slice(0,limit).map(h=>{
     const tr=el('tr'),first=el('td'),a=el('a',h.symbol);
     a.href='https://finance.yahoo.com/quote/'+encodeURIComponent(String(h.symbol).endsWith('.NS')?h.symbol:String(h.symbol).replace('.','-'));a.target='_blank';a.rel='noopener';first.append(a);
-    tr.append(first,...cols.slice(1).map(([k])=>el('td',k==='setups'?h.setups.map(s=>names[s]||s).join(', '):typeof h[k]==='number'?h[k].toLocaleString('en-US'):h[k]??'–')));
+    tr.append(first,...cols.slice(1).map(([k])=>el('td',k==='setups'?h.setups.map(s=>names[s]||s).join(', ')||'–':typeof h[k]==='number'?h[k].toLocaleString('en-US'):h[k]??'–')));
     return tr}));
-  $('more').textContent=!rows.length?'No matches. Clear the search or the setup filter.':rows.length>300?`Showing 300 of ${rows.length}. Search or filter to narrow the list.`:`${rows.length} matches shown.`;
+  $('more').textContent=!rows.length?'No stocks found.':`Showing ${Math.min(limit,rows.length)} of ${rows.length} stocks.`;
+  if(rows.length>limit){const x=el('button','Show all');x.onclick=()=>{limit=Infinity;draw()};$('more').append(' ',x)}
 }
 function bars(){
   const n={};hits.forEach(h=>h.setups.forEach(s=>n[s]=(n[s]||0)+1));
@@ -70,18 +71,19 @@ function bars(){
 }
 const data={};let market='NSE';
 function show(m){
-  market=m;pick='';key='';$('q').value='';
+  market=m;limit=300;pick='';key='';$('q').value='';
   document.querySelectorAll('#mk button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
   const d=data[m];
-  if(!d){$('view').hidden=true;$('info').textContent=`${m} results aren’t available. Try again later.`;return}
+  if(!d){$('view').hidden=true;$('info').textContent=`${m==='FO'?'NSE F&O stocks':m} results aren’t available. Try again later.`;return}
   hits=d.hits.map(h=>({...h,setups:h.setups||[]}));
-  cols[2][1]=m==='NSE'?'Price (₹)':'Price ($)';
+  cols.length=6;if(m==='FO')cols.push(['lot','Lot size']);
+  cols[2][1]=m!=='US'?'Price (₹)':'Price ($)';
   const failed=Array.isArray(d.failed)?d.failed.length:d.failed;
-  $('info').textContent=`${m} ${d.mode||''} scan, data as of ${d.as_of||'unknown'}. Scanned: ${d.scanned??'unknown'}. Failed: ${failed??'unknown'}. Matches: ${hits.length}.`;
+  $('info').textContent=`${m==='FO'?'NSE F&O stocks':m} ${d.mode||''} scan, data as of ${d.as_of||'unknown'}. Scanned: ${d.scanned??'unknown'}. Failed: ${failed??'unknown'}. Stocks listed: ${hits.length}. With a setup: ${hits.filter(h=>h.setups.length).length}.`;
   $('view').hidden=false;bars();draw();
 }
 document.querySelectorAll('#mk button').forEach(b=>b.onclick=()=>show(b.dataset.m));
-Promise.all([['US','watchlist.json'],['NSE','watchlist_nse.json']].map(async([m,f])=>{
+Promise.all([['US','watchlist.json'],['NSE','watchlist_nse.json'],['FO','watchlist_fo.json']].map(async([m,f])=>{
   try{const d=await (await fetch(f,{cache:'no-store'})).json();if(Array.isArray(d.hits))data[m]=d}catch{}
 })).then(()=>show(market));
 $('q').oninput=draw;
